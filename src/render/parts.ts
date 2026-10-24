@@ -11,7 +11,7 @@ import { displayLabel, sanitizeDisplayText } from '../utils/sanitize.ts';
 import { truncateString } from '../utils/truncate.ts';
 import type { SessionTokenUsage } from '../types.ts';
 import type { Frame, Layout } from './frame.ts';
-import { custom, dim, label, model as modelColor, project as projectColor } from './colors.ts';
+import { custom, dim, getContextColor, label, model as modelColor, project as projectColor, RESET, warning } from './colors.ts';
 import { claudeCodeVersion, effort, sessionCostUsd, sessionDuration, sessionName } from './derive.ts';
 import { vcsPart } from './vcs.ts';
 
@@ -27,10 +27,14 @@ function effortSuffix(f: Frame): string {
   return info ? ` ${formatEffort(info, display?.effortFormat)}` : '';
 }
 
-/** `[Opus 5.5 ◑ high | Bedrock]`, or with the provider first when showProvider is on. */
+const MODEL_EMOJI: Record<string, string> = { opus: '👑', sonnet: '💎', haiku: '✨', fable: '🦄' };
+const MODEL_FAMILY = /^(?:Claude\s+)?(Opus|Sonnet|Haiku|Fable)\b/i;
+
+/** `[Opus 5.5 ◑ high | Bedrock]`, or with the provider first when showProvider is on; modelEmoji gives `👑 ◑` with no brackets. */
 export function modelBadge(f: Frame): string {
   const display = f.config?.display;
-  const name = sanitizeDisplayText(formatModelName(resolveModelName(f.stdin, f.transcript, display?.modelSource), display?.modelFormat, display?.modelOverride));
+  const formatted = sanitizeDisplayText(formatModelName(resolveModelName(f.stdin, f.transcript, display?.modelSource), display?.modelFormat, display?.modelOverride));
+  const name = display?.modelEmoji ? formatted.replace(MODEL_FAMILY, (_, family: string) => MODEL_EMOJI[family.toLowerCase()]) : formatted;
   const core = `${name}${effortSuffix(f)}`;
   const provider = getProviderLabel(f.stdin);
   let text = provider ? `${core} | ${provider}` : core;
@@ -38,7 +42,7 @@ export function modelBadge(f: Frame): string {
     const shown = display.providerName?.trim() || provider;
     text = shown ? `${shown} | ${core}` : core;
   }
-  return modelColor(`[${text}]`, f.config?.colors);
+  return modelColor(display?.modelEmoji ? text : `[${text}]`, f.config?.colors);
 }
 
 const pathSegments = (path: string): string[] => path.split(/[/\\]/).filter(Boolean);
@@ -206,12 +210,39 @@ export function configCountParts(f: Frame, mcpSuffix = ''): string[] {
   ].filter((part): part is string => part !== null);
 }
 
+const CACHE_TTL_SECONDS: Record<string, number> = { '5m': 300, '1h': 3600 };
+
+/** `💤 19:13 in 59m51s` until the prompt cache expires, `💤 expired` once cold; null before caching is observed. */
+function promptCacheTimer(f: Frame): string | null {
+  const cache = f.stdin.prompt_cache;
+  if (!f.config?.display?.showPromptCache || !cache?.caching_observed) return null;
+  const colors = f.config?.colors;
+  const expiresAtMs = typeof cache.expires_at === 'number' ? cache.expires_at * 1000 : 0;
+  const remainingMs = cache.warm ? expiresAtMs - f.now : 0;
+  if (remainingMs <= 0) return label(`💤 ${t('status.expired')}`, colors);
+  const warnMs = Math.max(60, Math.floor((CACHE_TTL_SECONDS[cache.ttl ?? ''] ?? 300) / 5)) * 1000;
+  const totalSeconds = Math.max(0, Math.round(remainingMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const at = new Date(Math.floor(expiresAtMs / 60000) * 60000);
+  const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const left = `💤 ${clock} in ${minutes > 0 ? `${minutes}m` : ''}${totalSeconds % 60}s`;
+  return remainingMs <= warnMs ? warning(left, colors) : `${getContextColor(0, colors)}${left}${RESET}`;
+}
+
+/** `🎯 94.3%`: the prompt-cache hit rate, when showCacheHitRate is on and the ratio is known. */
+function cacheHitText(f: Frame): string {
+  const ratio = f.stdin.prompt_cache?.hit_ratio;
+  if (f.config?.display?.showCacheHitRate !== true || typeof ratio !== 'number' || !Number.isFinite(ratio)) return '';
+  return ` 🎯 ${Math.min(100, Math.max(0, ratio * 100)).toFixed(1)}%`;
+}
+
 const totalTokens = (tokens: SessionTokenUsage): number =>
   tokens.inputTokens + tokens.outputTokens + tokens.cacheCreationTokens + tokens.cacheReadTokens;
 
 /**
  * `Tokens 262k (in: 6k, out: 2k, cache: 254k)` from the transcript's session totals, then
- * `Last turn 48k` for the latest turn, each when its flag is on.
+ * `Last turn 48k` for the latest turn, each when its flag is on. cacheOnTokensRow appends
+ * ` 🎯 94.3% 💤 19:13 in 59m51s` to the session totals.
  */
 export function sessionTokensSummary(f: Frame, prefix: string): string | null {
   const display = f.config?.display;
@@ -221,13 +252,17 @@ export function sessionTokensSummary(f: Frame, prefix: string): string | null {
     const parts = [`${t('format.in')}: ${formatTokens(tokens.inputTokens)}`, `${t('format.out')}: ${formatTokens(tokens.outputTokens)}`];
     const cache = tokens.cacheCreationTokens + tokens.cacheReadTokens;
     if (cache > 0) parts.push(`${t('format.cache')}: ${formatTokens(cache)}`);
-    segments.push(`${prefix} ${formatTokens(totalTokens(tokens))} (${parts.join(', ')})`);
+    const summary = `${prefix} ${formatTokens(totalTokens(tokens))} (${parts.join(', ')})`;
+    // The timer carries its own colour, so it stays outside label().
+    const hit = display.cacheOnTokensRow ? cacheHitText(f) : '';
+    const timer = display.cacheOnTokensRow ? promptCacheTimer(f) : null;
+    segments.push(label(`${summary}${hit}`, f.config?.colors) + (timer ? ` ${timer}` : ''));
   }
   const turn = f.transcript.lastTurnTokens;
   if (display?.showLastTurnTokens && turn && totalTokens(turn) > 0) {
-    segments.push(`${t('label.lastTurn')} ${formatTokens(totalTokens(turn))}`);
+    segments.push(label(`${t('label.lastTurn')} ${formatTokens(totalTokens(turn))}`, f.config?.colors));
   }
-  return segments.length > 0 ? segments.map((segment) => label(segment, f.config?.colors)).join(` ${label('│', f.config?.colors)} `) : null;
+  return segments.length > 0 ? segments.join(` ${label('│', f.config?.colors)} `) : null;
 }
 
 // A task open this long lost its completion (a crashed or killed session), so it no longer counts.
