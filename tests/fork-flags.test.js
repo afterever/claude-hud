@@ -108,3 +108,41 @@ test('modelEmoji swaps the family name for its emoji and drops the brackets', ()
   assert.equal(badge('Sonnet 5.5', { showEffortLevel: true, effortFormat: 'symbol' }), '💎 5.5 ◕');
   assert.equal(badge('Mystery 1'), 'Mystery 1', 'an unknown family is left alone');
 });
+
+const compact = (display = {}) => ({ display: { compactCounters: true, ...display } });
+const costs = { showCost: true, showDailyCost: true, showWeeklyCost: true };
+const spent = { stdin: { cost: { total_cost_usd: 1.9 } }, costTotals: { todayUsd: 0.211, weekUsd: 0.211 } };
+
+test('compactCounters joins session, today and week cost under one dollar sign', () => {
+  const row = (display) => lines(ctx({ ...spent, config: compact(display) }))[0];
+  assert.match(row(costs), /│ \$1\.90\/0\.21\/0\.21$/);
+  assert.ok(raw(ctx({ ...spent, config: compact(costs) })).join('\n').includes(`${GREEN}$1.90`), 'the session figure is green');
+  assert.doesNotMatch(row(costs), /Cost|Today|Week/);
+  const noSession = { ...costs, showCost: false };
+  assert.match(row(noSession), /│ \$0\.21\/0\.21$/);
+  assert.ok(!raw(ctx({ ...spent, config: compact(noSession) })).join('\n').includes(`${GREEN}$`), 'no session figure, nothing green');
+  assert.doesNotMatch(row({}), /\$/);
+});
+
+test('compactCounters shortens the output speed to a whole number', () => {
+  const row = (outputSpeed) => lines(ctx({ outputSpeed, config: compact({ showSpeed: true }) }))[0];
+  assert.match(row(138.6), /│ 🚀 139\/s$/);
+  assert.doesNotMatch(row(null), /🚀/);
+});
+
+test('compactCounters hides running counts at zero and joins the rest', () => {
+  const counts = { showAgentCount: true, showWorkflowCount: true };
+  const task = (kind) => ({ kind, startTime: from(-MINUTE) });
+  const row = (openTasks, display = counts) => lines(ctx({ transcript: { openTasks }, config: compact(display) }))[0];
+  assert.doesNotMatch(row([]), /🤖|🐝|Agents|Workflows/);
+  assert.match(row([task('agent'), task('agent'), task('workflow')]), /│ 🤖 2 🐝 1$/);
+  assert.match(row([task('agent')]), /│ 🤖 1$/);
+  assert.match(row([task('agent'), task('workflow')], { ...counts, showAgentCount: false }), /│ 🐝 1$/);
+});
+
+test('compactCounters applies in the compact layout', () => {
+  const config = { lineLayout: 'compact', ...compact({ ...costs, showSpeed: true }) };
+  const out = lines(ctx({ ...spent, outputSpeed: 138.6, config })).join('\n');
+  assert.match(out, /\$1\.90\/0\.21\/0\.21/);
+  assert.match(out, /🚀 139\/s/);
+});

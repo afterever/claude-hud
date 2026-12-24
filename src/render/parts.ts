@@ -11,7 +11,7 @@ import { displayLabel, sanitizeDisplayText } from '../utils/sanitize.ts';
 import { truncateString } from '../utils/truncate.ts';
 import type { SessionTokenUsage } from '../types.ts';
 import type { Frame, Layout } from './frame.ts';
-import { custom, dim, getContextColor, label, model as modelColor, project as projectColor, RESET, warning } from './colors.ts';
+import { custom, dim, getContextColor, green, label, model as modelColor, project as projectColor, RESET, warning } from './colors.ts';
 import { claudeCodeVersion, effort, sessionCostUsd, sessionDuration, sessionName } from './derive.ts';
 import { vcsPart } from './vcs.ts';
 
@@ -169,20 +169,31 @@ export function extraPart(f: Frame): string | null {
   return labeled(f, f.extraLabel);
 }
 
+/** `$1.90/0.21/0.21`: session, today and week under one `$`; only a session figure is green. */
+function compactCost(f: Frame, session: number | null, today: number | null, week: number | null): string | null {
+  const totals = [today, week].filter((usd) => usd !== null).map((usd) => usd.toFixed(2)).join('/');
+  if (session === null) return labeled(f, totals && `$${totals}`);
+  return green(`$${session.toFixed(2)}`) + (labeled(f, totals && `/${totals}`) ?? '');
+}
+
 /** `Cost $1.23 | Today $4.56 | Week $12.00`, one dim span. */
 export function costPart(f: Frame): string | null {
   const display = f.config?.display;
-  const costUsd = display?.showCost === true ? sessionCostUsd(f) : null;
+  const session = display?.showCost === true ? sessionCostUsd(f) : null;
+  const today = display?.showDailyCost === true ? f.costTotals?.todayUsd ?? null : null;
+  const week = display?.showWeeklyCost === true ? f.costTotals?.weekUsd ?? null : null;
+  if (display?.compactCounters) return compactCost(f, session, today, week);
   const parts = [
-    costUsd !== null ? `${t('label.cost')} ${formatUsd(costUsd)}` : null,
-    display?.showDailyCost === true && f.costTotals ? `${t('label.today')} ${formatUsd(f.costTotals.todayUsd)}` : null,
-    display?.showWeeklyCost === true && f.costTotals?.weekUsd != null ? `${t('label.week')} ${formatUsd(f.costTotals.weekUsd)}` : null,
+    session !== null ? `${t('label.cost')} ${formatUsd(session)}` : null,
+    today !== null ? `${t('label.today')} ${formatUsd(today)}` : null,
+    week !== null ? `${t('label.week')} ${formatUsd(week)}` : null,
   ].filter(Boolean);
   return labeled(f, parts.join(' | '));
 }
 
 export function speedPart(f: Frame): string | null {
   if (!f.config?.display?.showSpeed || f.outputSpeed === null) return null;
+  if (f.config.display.compactCounters) return labeled(f, `🚀 ${Math.round(f.outputSpeed)}/s`);
   return labeled(f, `${t('format.out')}: ${f.outputSpeed.toFixed(1)} ${t('format.tokPerSec')}`);
 }
 
@@ -273,13 +284,26 @@ function runningCount(f: Frame, kind: 'agent' | 'workflow'): number {
     .filter((task) => task.kind === kind && f.now - task.startTime.getTime() <= OPEN_TASK_STALE_MS).length;
 }
 
-/** `Agents: 2`: this session's subagents still running, shown at zero too. */
+/** `🤖 2 🐝 1`: the running counts that are switched on and above zero. */
+function compactCounts(f: Frame): string | null {
+  const display = f.config?.display;
+  const count = (icon: string, kind: 'agent' | 'workflow', on: boolean | undefined) => {
+    const running = on === true ? runningCount(f, kind) : 0;
+    return running > 0 ? `${icon} ${running}` : null;
+  };
+  const counts = [count('🤖', 'agent', display?.showAgentCount), count('🐝', 'workflow', display?.showWorkflowCount)];
+  return labeled(f, counts.filter(Boolean).join(' '));
+}
+
+/** `Agents: 2`: this session's subagents still running, shown at zero too. compactCounters puts both counts here. */
 export function agentCountPart(f: Frame): string | null {
+  if (f.config?.display?.compactCounters) return compactCounts(f);
   return f.config?.display?.showAgentCount === true ? labeled(f, `${t('label.agents')}: ${runningCount(f, 'agent')}`) : null;
 }
 
 /** `Workflows: 1`: this session's workflows still running, shown at zero too. */
 export function workflowCountPart(f: Frame): string | null {
+  if (f.config?.display?.compactCounters) return null;
   return f.config?.display?.showWorkflowCount === true ? labeled(f, `${t('label.workflows')}: ${runningCount(f, 'workflow')}`) : null;
 }
 
