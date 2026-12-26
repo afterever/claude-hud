@@ -207,6 +207,8 @@ export interface HudConfig {
     modelEmoji: boolean;
     // Row 1 in short form: `🤖 2 🐝 1`, `$1.90/0.21/0.21`, `🚀 139/s`.
     compactCounters: boolean;
+    // The Tokens row in short form: `🧩 1.2M (24/9k/1.2M)` and `💬 331k`.
+    compactTokens: boolean;
     mergeGroups: HudElement[][];
     // Elements pushed to the right edge of a merged line, when it fits and the width is known.
     rightAlign: HudElement[];
@@ -324,6 +326,7 @@ export const DEFAULT_CONFIG: HudConfig = {
     cacheOnTokensRow: false,
     modelEmoji: false,
     compactCounters: false,
+    compactTokens: false,
     mergeGroups: DEFAULT_MERGE_GROUPS.map(group => [...group]),
     rightAlign: [],
     contextWarningThreshold: 70,

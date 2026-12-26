@@ -253,17 +253,22 @@ const totalTokens = (tokens: SessionTokenUsage): number =>
 /**
  * `Tokens 262k (in: 6k, out: 2k, cache: 254k)` from the transcript's session totals, then
  * `Last turn 48k` for the latest turn, each when its flag is on. cacheOnTokensRow appends
- * ` 🎯 94.3% 💤 19:13 in 59m51s` to the session totals.
+ * ` 🎯 94.3% 💤 19:13 in 59m51s` to the session totals. compactTokens writes them as
+ * `🧩 262k (6k/2k/254k)` and `💬 48k`, keeping a zero so each number stays in its place.
  */
 export function sessionTokensSummary(f: Frame, prefix: string): string | null {
   const display = f.config?.display;
+  const short = display?.compactTokens === true;
   const segments: string[] = [];
   const tokens = f.transcript.sessionTokens;
   if (display?.showSessionTokens && tokens && totalTokens(tokens) > 0) {
     const parts = [`${t('format.in')}: ${formatTokens(tokens.inputTokens)}`, `${t('format.out')}: ${formatTokens(tokens.outputTokens)}`];
     const cache = tokens.cacheCreationTokens + tokens.cacheReadTokens;
     if (cache > 0) parts.push(`${t('format.cache')}: ${formatTokens(cache)}`);
-    const summary = `${prefix} ${formatTokens(totalTokens(tokens))} (${parts.join(', ')})`;
+    const total = formatTokens(totalTokens(tokens));
+    const summary = short
+      ? `🧩 ${total} (${[tokens.inputTokens, tokens.outputTokens, cache].map((n) => formatTokens(n)).join('/')})`
+      : `${prefix} ${total} (${parts.join(', ')})`;
     // The timer carries its own colour, so it stays outside label().
     const hit = display.cacheOnTokensRow ? cacheHitText(f) : '';
     const timer = display.cacheOnTokensRow ? promptCacheTimer(f) : null;
@@ -271,7 +276,7 @@ export function sessionTokensSummary(f: Frame, prefix: string): string | null {
   }
   const turn = f.transcript.lastTurnTokens;
   if (display?.showLastTurnTokens && turn && totalTokens(turn) > 0) {
-    segments.push(label(`${t('label.lastTurn')} ${formatTokens(totalTokens(turn))}`, f.config?.colors));
+    segments.push(label(`${short ? '💬' : t('label.lastTurn')} ${formatTokens(totalTokens(turn))}`, f.config?.colors));
   }
   return segments.length > 0 ? segments.join(` ${label('│', f.config?.colors)} `) : null;
 }

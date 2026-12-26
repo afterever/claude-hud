@@ -108,6 +108,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "display.cacheOnTokensRow": "Fork option. Put the cache hit rate (`🎯 94.3%`, needs `showCacheHitRate`) and the prompt-cache expiry (`💤 19:13 in 59m51s`, needs `showPromptCache`) on the Tokens row, and drop their standalone rows",
   "display.modelEmoji": "Fork option. Show the model family as 👑 Opus, 💎 Sonnet, ✨ Haiku or 🦄 Fable, with no surrounding brackets",
   "display.compactCounters": "Fork option. Shorten the first line: running counts as `🤖 2 🐝 1` (hidden at zero), session, today and week cost as `$1.90/0.21/0.21`, output speed as `🚀 139/s`",
+  "display.compactTokens": "Fork option. Shorten the Tokens row: `🧩 1.2M (24/9k/1.2M)` for the session total (in/out/cache) and `💬 331k` for the last turn",
   "display.customLine": "Custom text shown on the first line (80 characters max)",
   "display.customLinePosition": "Put the custom text at the start or the end of the first line",
   "colors.context": "Base color for the context bar and context percentage",

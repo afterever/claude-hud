@@ -146,3 +146,27 @@ test('compactCounters applies in the compact layout', () => {
   assert.match(out, /\$1\.90\/0\.21\/0\.21/);
   assert.match(out, /🚀 139\/s/);
 });
+
+const totals = { inputTokens: 12345, outputTokens: 6789, cacheCreationTokens: 0, cacheReadTokens: 4321 };
+const turn = { inputTokens: 1000, outputTokens: 2000, cacheCreationTokens: 0, cacheReadTokens: 45000 };
+const tokenRow = (display, transcript, rest = {}) =>
+  lines(ctx({ transcript, config: { display: { compactTokens: true, ...display }, ...rest } }));
+
+test('compactTokens writes total (in/out/cache) and the last turn with emoji', () => {
+  const stdin = { prompt_cache: { caching_observed: true, warm: true, ttl: '1h', expires_at: (NOW + 30 * MINUTE) / 1000, hit_ratio: 0.9432 } };
+  const display = { compactTokens: true, showSessionTokens: true, showLastTurnTokens: true, showPromptCache: true, showCacheHitRate: true, cacheOnTokensRow: true };
+  const row = lines(ctx({ stdin, transcript: { sessionTokens: totals, lastTurnTokens: turn }, config: { display } })).at(-1);
+  assert.equal(row, '🧩 23k (12k/7k/4k) 🎯 94.3% 💤 12:30 in 30m0s │ 💬 48k');
+});
+
+test('compactTokens keeps all three positions when nothing is cached', () => {
+  const sessionTokens = { ...totals, cacheReadTokens: 0 };
+  assert.equal(tokenRow({ showSessionTokens: true }, { sessionTokens }).at(-1), '🧩 19k (12k/7k/0)');
+  assert.equal(tokenRow({ showLastTurnTokens: true }, { lastTurnTokens: turn }).at(-1), '💬 48k');
+});
+
+test('compactTokens applies in the compact layout', () => {
+  const out = tokenRow({ showSessionTokens: true }, { sessionTokens: totals }, { lineLayout: 'compact' }).join('\n');
+  assert.match(out, /🧩 23k \(12k\/7k\/4k\)/);
+  assert.doesNotMatch(out, /tok:/);
+});
